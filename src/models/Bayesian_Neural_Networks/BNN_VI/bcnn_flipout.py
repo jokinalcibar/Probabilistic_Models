@@ -14,7 +14,7 @@ import tensorflow_probability as tfp
 from keras.layers import Flatten, GlobalAveragePooling1D
 from keras.models import Sequential
 
-from src.models.Bayesian_Neural_Networks.Viz.plot_weight_posterior import plot_weight_posteriors
+from src.utils.Viz.plot_weight_posterior import plot_weight_posteriors
 
 tfd = tfp.distributions
 tfpl = tfp.layers
