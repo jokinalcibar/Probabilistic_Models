@@ -10,17 +10,21 @@ Created on 7/17/24 at 17:53:03
 # Mock modules for data loading, model building, training, and evaluation
 # These should be replaced with actual implementation files/modules
 import logging
+import os
+import pickle
 
 import mlflow
-import pandas as pd
 import numpy as np
-import os
+import pandas as pd
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
 import configs.config as cfg
 from src.data.preprocess import pad_cycle, reshape_data, normalize_data
 from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN
+from src.utils.file_processing import delete_all_files
+
+
 class Pipeline:
     def __init__(self):
         self.logger = logging.getLogger(__name__)
@@ -33,6 +37,11 @@ class Pipeline:
         self.X_test = None
         self.y_test = None
         self.params = None
+        self.BCNN = None
+        self.history = None
+        self.losses = None
+        self.predictions = None
+        self.df_pred = None
 
         self.features = ["current_battery", "voltage_battery", "temp_battery", "time"]
         self.target = "capacity"
@@ -98,14 +107,26 @@ class Pipeline:
                                                  check_path=cfg.checkpoint_path, history_path=cfg.history_path)
         else:
             # Load weights
-            self.BCNN.model.load_weights(self.checkpoint_path)
-            print('Model Weights:', self.BCNN.model.get_weights())
+            self.BCNN.model.load_weights(cfg.checkpoint_path)
+            # print('Model Weights:', self.BCNN.model.get_weights())
             # Load History
-            with open(self.history_path, "rb") as file_pi:
+            with open(cfg.history_path, "rb") as file_pi:
                 self.history = pickle.load(file_pi)
+
     def model_evaluation(self):
         self.logger.info("Evaluating model...")
-        pass
+
+        # Delete results path images to save the new ones
+        delete_all_files(cfg.results_path)
+
+        # Evaluate testing data
+        self.predictions = self.BCNN.evaluate_model(self.X_test)
+
+        # Create a dataframe with different metrics
+        self.df_pred['Battery'] = self.test_df['id'].unique()[0]
+        self.df_pred['Cycle'] = self.test_df['cycle'].unique()
+        self.df_pred = pd.DataFrame(self.predictions)
+        self.df_pred['actual'] = np.squeeze(self.y_test)
 
     def save_model(self):
         self.logger.info("Saving model...")
@@ -137,8 +158,8 @@ if __name__ == '__main__':
         pipeline.load_data()
         pipeline.preprocessing()
         pipeline.split_data()
-        pipeline.model_training(train=True)
-        # pipeline.model = model_factory.build(cfg.model_type)
-        # pipeline.model_evaluation()
+        pipeline.mlflow_save_data()
+        pipeline.model_training(train=False)
+        pipeline.model_evaluation()
         # pipeline.save_model()
         # pipeline.save_artifacts()

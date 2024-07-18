@@ -13,20 +13,13 @@ mlflow_run_name = "Test1"
 # Path to the dataset used in the project
 dataset_path = "./data/raw/dataset.xlsx"
 
-# Path to save model checkpoints during training
-checkpoint_path = "saved_models/Checkpoints/aging_capacity.ckpt"
-
-# Path to save training history data
-history_path = "saved_models/History/training_history.pkl"
-
-# General path for saved model data
-data_path = "saved_models/Data"
+# model artifact paths
+checkpoint_path = "./results/model_artifact/Checkpoints/aging_capacity.ckpt"
+history_path = "./results/model_artifact/History/training_history.pkl"
+data_path = "./results/model_artifact/Data"
+models_path = "./results/model_artifact/Model"
 
 # Path to save output images from analyses or model results
-img_path = "./results/img"
-
+img_path = "./results/experiment/img"
 # Path to store various result files
-results_path = "./results"
-
-# Path to store serialized models
-models_path = "./saved_models"
+results_path = "./results/experiment"

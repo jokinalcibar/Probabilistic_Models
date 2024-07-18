@@ -58,7 +58,7 @@ def reshape_data(df: pd.DataFrame,
     # Example of extracting features and target data
     # This will need to be adjusted based on specific reshaping and aggregation needs
     feature_array = np.array([group[features].values for _, group in grouped_df])
-    target_array = np.array([group[target].values for _, group in grouped_df])
+    target_array = np.array([group[target].iloc[0] for _, group in grouped_df])
 
     return feature_array, target_array
 

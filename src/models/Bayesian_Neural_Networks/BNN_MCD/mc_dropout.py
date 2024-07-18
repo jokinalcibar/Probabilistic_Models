@@ -122,8 +122,8 @@ class CNN:
         total_variance = epistemic_variance + aleatoric_variance
 
         return {
-            'prediction_mean': prediction_mean,
-            'epistemic_uncertainty': np.sqrt(epistemic_variance),
-            'aleatoric_uncertainty': np.sqrt(aleatoric_variance),
-            'total_uncertainty': np.sqrt(total_variance)
+            'Pred_mean': np.squeeze(prediction_mean),
+            'Epistemic': np.squeeze(np.sqrt(epistemic_variance)),
+            'Aleatoric': np.squeeze(np.sqrt(aleatoric_variance)),
+            'Total_Unc': np.squeeze(np.sqrt(total_variance))
         }
