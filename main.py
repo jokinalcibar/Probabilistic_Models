@@ -21,7 +21,12 @@ from mlflow.exceptions import MlflowException
 
 import configs.config as cfg
 from src.data.preprocess import pad_cycle, reshape_data, normalize_data
-from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN
+from src.evaluation.metrics import get_prob_metrics_cap
+from src.evaluation.plots import metrics_image, plot_history, total_uncertainty_cap, uncertainty_pred_cap, \
+    model_cal_sharp
+from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_reparam import BCNN_VI_LRT
+# from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
+# from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
 from src.utils.file_processing import delete_all_files
 
 
@@ -37,11 +42,15 @@ class Pipeline:
         self.X_test = None
         self.y_test = None
         self.params = None
-        self.BCNN = None
+        self.pred_model = None
         self.history = None
         self.losses = None
         self.predictions = None
         self.df_pred = None
+        self.acc = None
+        self.cal = None
+        self.sharp = None
+        self.score = None
 
         self.features = ["current_battery", "voltage_battery", "temp_battery", "time"]
         self.target = "capacity"
@@ -53,12 +62,17 @@ class Pipeline:
         self.logger.info("Loading data...")
         self.dataset = pd.read_csv(cfg.dataset_path)
 
-    def preprocessing(self):
+    def preprocessing(self, proccesing=True):
         self.logger.info("Preprocessing data...")
 
-        # 1. Padding --> Apply the padding function to each cycle
-        self.data_padded = self.dataset.groupby(['id', 'cycle']).apply(pad_cycle, self.dataset).reset_index(
-            drop=True)
+        if proccesing:
+            # 1. Padding --> Apply the padding function to each cycle
+            self.data_padded = self.dataset.groupby(['id', 'cycle']).apply(pad_cycle, self.dataset).reset_index(
+                drop=True)
+            # self.data_padded.save in path cfg.processed_data_path
+            self.data_padded.to_csv(cfg.processed_data_path, index=False)
+        else:
+            self.data_padded = pd.read_csv(cfg.processed_data_path)
 
     def split_data(self):
         self.logger.info("Splitting data...")
@@ -93,21 +107,22 @@ class Pipeline:
         self.params = {"filter_1D": 16, "filter_2D": 8, "filter_3D": 16,
                        "Kernel_size_1D": 3, "Kernel_size_2D": 2, "Kernel_size_3D": 2,
                        "padding": "same", "Initializer": "GlorotUniform",
-                       "Dropout_1D": 0.1, "Dropout_2D": 0.05, "Dropout_3D": 0,
-                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 100, "batch_size": 16, "optimizer": "Adam",
+                       "Dropout_1D": 0.1, "Dropout_2D": 0.1, "Dropout_3D": 0,
+                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 2500, "batch_size": 16, "optimizer": "Adam",
                        "activation": "relu", "learning_rate": 0.01, "betas": (0.8, 0.99), "weight_decay": 1e-6,
-                       "loss": "gaussian_nll", "mc_inference": 200
+                       "loss": "gaussian_nll", "mc_inference": 100
                        }
 
-        self.BCNN = CNN(input_shape=self.X_train.shape[1:], params=self.params)
+        # self.pred_model = CNN_MCD(input_shape=self.X_train.shape[1:], params=self.params)
+        self.pred_model = BCNN_VI_LRT(X_train=self.X_train, params=self.params)
 
         if train:
             # Train the model
-            self.history = self.BCNN.train_model(X_train=self.X_train, Y_train=self.y_train,
-                                                 check_path=cfg.checkpoint_path, history_path=cfg.history_path)
+            self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
+                                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path)
         else:
             # Load weights
-            self.BCNN.model.load_weights(cfg.checkpoint_path)
+            self.pred_model.model.load_weights(cfg.checkpoint_path)
             # print('Model Weights:', self.BCNN.model.get_weights())
             # Load History
             with open(cfg.history_path, "rb") as file_pi:
@@ -120,20 +135,64 @@ class Pipeline:
         delete_all_files(cfg.results_path)
 
         # Evaluate testing data
-        self.predictions = self.BCNN.evaluate_model(self.X_test)
+        self.predictions = self.pred_model.evaluate_model(self.X_test, mc_iterations=self.params["mc_inference"])
 
         # Create a dataframe with different metrics
+        self.df_pred = pd.DataFrame(self.predictions)
         self.df_pred['Battery'] = self.test_df['id'].unique()[0]
         self.df_pred['Cycle'] = self.test_df['cycle'].unique()
-        self.df_pred = pd.DataFrame(self.predictions)
-        self.df_pred['actual'] = np.squeeze(self.y_test)
+        self.df_pred['Actual'] = np.squeeze(self.y_test)
 
-    def save_model(self):
-        self.logger.info("Saving model...")
-        pass
+        # Reorder columns to match desired format
+        columns = ['Battery', 'Cycle'] + list(self.predictions.keys()) + ['Actual']
+        self.df_pred = self.df_pred[columns]
 
-    def save_artifacts(self):
+    def get_metrics(self):
+        self.logger.info("Getting metrics...")
+
+        # Get probabilistic metrics
+        self.acc, self.cal, self.sharp, self.score = get_prob_metrics_cap(self.df_pred)
+        self.acc["mse"] = ((self.df_pred['Actual'] - self.df_pred['Pred_mean']) ** 2).mean()
+        # save training and validation loss
+        plot_history(self.history, cfg.img_path)
+
+        # save metrics as image
+        metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
+        metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
+        metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
+        metrics_image(self.score, cfg.results_path + "/score_metrics.png")
+
+        # Save tested flights figures total uncertainty
+        total_uncertainty_cap(self.df_pred, cfg.img_path)
+        # Save tested flights figures al ep uncertainty
+        uncertainty_pred_cap(self.df_pred, cfg.img_path)
+
+        # Get Calibration and sharpness
+        model_cal_sharp(self.df_pred, cfg.img_path)
+
+    def mlflow_save_params_metrics(self):
+        self.logger.info("Saving params...")
+
+        # Log parameters
+        mlflow.log_param("features", self.features)
+        mlflow.log_param("target", self.target)
+        mlflow.log_params(self.params)
+
+        # Log metric
+        mlflow.log_metric(f"test_mae", self.acc['mae'].values[0])
+        mlflow.log_metric(f"test_mse", self.acc['mse'].values[0])
+        mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
+        mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
+
+    def mlflow_save_artifacts(self):
         self.logger.info("Saving additional artifacts...")
+        # Log Results
+        mlflow.log_artifact(f"{cfg.results_path}")
+        # Log Models
+        mlflow.log_artifact(f"{cfg.model_artifacts_path}")
+
+    def mlflow_save_model(self):
+        self.logger.info("Saving model...")
         pass
 
 
@@ -156,10 +215,12 @@ if __name__ == '__main__':
     with mlflow.start_run(experiment_id=experiment_id, run_name=cfg.mlflow_run_name):
         pipeline = Pipeline()
         pipeline.load_data()
-        pipeline.preprocessing()
+        pipeline.preprocessing(proccesing=False)
         pipeline.split_data()
         pipeline.mlflow_save_data()
-        pipeline.model_training(train=False)
+        pipeline.model_training(train=True)
         pipeline.model_evaluation()
-        # pipeline.save_model()
-        # pipeline.save_artifacts()
+        pipeline.get_metrics()
+        # pipeline.mlflow_save_params_metrics()
+        # pipeline.mlflow_save_artifacts()
+        # pipeline.mlflow_save_model()

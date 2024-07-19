@@ -17,8 +17,10 @@ tfd = tfp.distributions
 tfpl = tfp.layers
 
 
-class CNN:
+class CNN_MCD:
     def __init__(self, input_shape, params):
+        super(CNN_MCD, self).__init__()
+
         self.params = params
         self.history = None
         self.model = Sequential([
@@ -32,6 +34,16 @@ class CNN:
             Dropout(rate=params["Dropout_1D"]),
             GlobalAveragePooling1D(),
             Flatten(),
+            Dense(
+                units=params["FC_layer1"],
+                activation=params["activation"]
+            ),
+            Dropout(rate=params["Dropout_1D"]),
+            Dense(
+                units=params["FC_layer2"],
+                activation=params["activation"]
+            ),
+            # Dropout(rate=params["Dropout_2D"]),
             Dense(
                 units=2,
                 activation=None
@@ -97,7 +109,6 @@ class CNN:
             pickle.dump(self.history.history, file_pi)
 
         return self.history.history
-
 
     def evaluate_model(self, x_test, mc_iterations=100):
         predictions = []

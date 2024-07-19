@@ -10,8 +10,11 @@ registered_model_name = "Probabilistic_Models"
 # Name for the MLflow run, used for logging purposes
 mlflow_run_name = "Test1"
 
-# Path to the dataset used in the project
+# Path for the dataset used in the project
 dataset_path = "./data/raw/dataset.xlsx"
+
+# Path for the dataset processed
+processed_data_path = "./data/processed/processed_dataset.xlsx"
 
 # model artifact paths
 checkpoint_path = "./results/model_artifact/Checkpoints/aging_capacity.ckpt"
@@ -21,5 +24,7 @@ models_path = "./results/model_artifact/Model"
 
 # Path to save output images from analyses or model results
 img_path = "./results/experiment/img"
+
 # Path to store various result files
 results_path = "./results/experiment"
+model_artifacts_path = "./results/model_artifact"
