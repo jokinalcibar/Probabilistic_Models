@@ -14,6 +14,9 @@ import tensorflow_probability as tfp
 from keras.layers import GlobalAveragePooling1D, Flatten
 from keras.models import Sequential
 
+import configs.config as cfg
+from src.utils.file_processing import delete_all_files
+
 tfd = tfp.distributions
 tfpl = tfp.layers
 print(f"TF version {tf.__version__}")
@@ -24,12 +27,11 @@ class BCNN_VI_FO:
     def __init__(self, X_train, params):
         super(BCNN_VI_FO, self).__init__()
 
-        self.input_shape = X_train.shape[1:]
+        self.input_shape = X_train.shape[1:]  # X_train shape ndarray(468,371,4)
         self.params = params
         self.history = None
 
-        self.divergence_fn = lambda q, p, q_tensor: \
-            tf.reduce_mean(q.log_prob(q_tensor) - p.log_prob(q_tensor)) / X_train.shape[0]
+        kl_divergence_fn = lambda q, p, _: tfd.kl_divergence(q, p) / X_train.shape[0]
 
         def custom_normal_prior(dtype, shape, name, trainable, add_variable_fn):
             distribution = tfd.Normal(loc=0.1 * tf.ones(shape, dtype),
@@ -84,10 +86,10 @@ class BCNN_VI_FO:
                 kernel_size=params["Kernel_size_1D"], activation=params["activation"],
                 kernel_prior_fn=tfpl.default_multivariate_normal_fn,
                 kernel_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-                kernel_divergence_fn=self.divergence_fn,
+                kernel_divergence_fn=kl_divergence_fn,
                 bias_prior_fn=tfpl.default_multivariate_normal_fn,
                 bias_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-                bias_divergence_fn=self.divergence_fn,
+                bias_divergence_fn=kl_divergence_fn,
             ),
             GlobalAveragePooling1D(),
             Flatten(),
@@ -97,36 +99,23 @@ class BCNN_VI_FO:
                 kernel_prior_fn=tfpl.default_multivariate_normal_fn,
                 # kernel_prior_fn=laplace_prior,
                 kernel_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-                kernel_divergence_fn=self.divergence_fn,
+                kernel_divergence_fn=kl_divergence_fn,
                 bias_prior_fn=tfpl.default_multivariate_normal_fn,
                 # bias_prior_fn=laplace_prior,
                 bias_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-                bias_divergence_fn=self.divergence_fn,
+                bias_divergence_fn=kl_divergence_fn,
             ),
-            # Dropout(rate=params["Dropout_2D"]),
-            # tfpl.DenseReparameterization(
-            #     units=params["FC_layer2"],  # Outputting mean and variance
-            #     activation=params["activation"],
-            #     kernel_prior_fn=custom_normal_prior,
-            #     # kernel_prior_fn=laplace_prior,
-            #     kernel_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-            #     kernel_divergence_fn=self.divergence_fn,
-            #     bias_prior_fn=custom_normal_prior,
-            #     # bias_prior_fn=laplace_prior,
-            #     bias_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-            #     bias_divergence_fn=self.divergence_fn,
-            # ),
             tfpl.DenseFlipout(
                 units=2,  # Outputting mean and variance
                 activation=None,
                 kernel_prior_fn=tfpl.default_multivariate_normal_fn,
                 # kernel_prior_fn=laplace_prior,
                 kernel_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-                kernel_divergence_fn=self.divergence_fn,
+                kernel_divergence_fn=kl_divergence_fn,
                 bias_prior_fn=tfpl.default_multivariate_normal_fn,
                 # bias_prior_fn=laplace_prior,
                 bias_posterior_fn=tfpl.default_mean_field_normal_fn(is_singular=False),
-                bias_divergence_fn=self.divergence_fn,
+                bias_divergence_fn=kl_divergence_fn,
             ),
             tfpl.DistributionLambda(lambda t: tfd.Normal(
                 loc=t[..., :1],
@@ -142,6 +131,9 @@ class BCNN_VI_FO:
         return self.model
 
     def train_model(self, X_train, Y_train, check_path, history_path):
+        # Delete results path images to save the new ones
+        delete_all_files(cfg.ckpt_path)
+        delete_all_files(cfg.his_path)
         model_checkpoint_callback = tf.keras.callbacks.ModelCheckpoint(
             filepath=check_path,
             save_weights_only=True,

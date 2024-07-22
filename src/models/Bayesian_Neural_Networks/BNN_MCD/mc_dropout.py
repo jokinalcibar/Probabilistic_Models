@@ -13,19 +13,24 @@ import tensorflow_probability as tfp
 from keras.layers import Flatten, GlobalAveragePooling1D, Conv1D, Dense, Dropout
 from keras.models import Sequential
 
+import configs.config as cfg
+from src.utils.file_processing import delete_all_files
+
 tfd = tfp.distributions
 tfpl = tfp.layers
 
 
 class CNN_MCD:
-    def __init__(self, input_shape, params):
+    def __init__(self, X_train, params):
         super(CNN_MCD, self).__init__()
 
+        self.input_shape = X_train.shape[1:]
         self.params = params
         self.history = None
+
         self.model = Sequential([
             Conv1D(
-                input_shape=input_shape,
+                input_shape=self.input_shape,
                 filters=params["filter_1D"],
                 kernel_size=params["Kernel_size_1D"],
                 activation=params["activation"]
@@ -60,6 +65,8 @@ class CNN_MCD:
         return self.model
 
     def train_model(self, X_train, Y_train, check_path, history_path):
+        delete_all_files(cfg.ckpt_path)
+        delete_all_files(cfg.his_path)
         model_checkpoint_callback = tf.keras.callbacks.ModelCheckpoint(
             filepath=check_path,
             save_weights_only=True,

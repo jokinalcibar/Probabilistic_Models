@@ -27,6 +27,23 @@ def plot_history(history, save_fig_path):
     plt.close(fig)
 
 
+def plot_histories(histories, save_fig_path):
+    for i, h in enumerate(histories):
+        loss = h['loss']
+        val_loss = h['val_loss']
+        epochs = range(1, len(loss) + 1)
+        # Plotting
+        fig = plt.figure(figsize=(10, 6))
+        plt.plot(epochs, loss, label='Training loss')
+        plt.plot(epochs, val_loss, label='Validation loss')
+        plt.title('Training and Validation Loss')
+        plt.xlabel('Epochs')
+        plt.ylabel('Loss')
+        plt.legend()
+        fig.savefig(f"{save_fig_path}/training_losses_{i}.png")
+        plt.close(fig)
+
+
 def uncertainty_pred_cap(df_pred, img_path):
     batt_name = df_pred['Battery'][0]
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7))
@@ -74,19 +91,14 @@ def total_uncertainty_cap(df_pred, img_path):
     ax.set_ylabel("Capacity (Ah)", fontsize=16)
     ax.set_xlabel("Cycles", fontsize=16)
     plt.title(f'Degradation of Measured Capacity {batt_name}')
-    plt.plot(df_pred["Cycle"], df_pred["Actual"], linestyle='-', linewidth=1.5, label='Ground Truth')
-    plt.plot(df_pred["Cycle"], df_pred["Pred_mean"], marker='.', alpha=0.8, label='Expected Value')
+    plt.plot(df_pred["Cycle"], df_pred["Actual"], linestyle='-', color='black', linewidth=1.5, label='Ground Truth')
+    plt.plot(df_pred["Cycle"], df_pred["Pred_mean"], linestyle='-', alpha=0.8, label='Expected Value')
     ax.fill_between(df_pred["Cycle"].to_numpy(),
-                    df_pred['Pred_mean'] + df_pred['Aleatoric'],
+                    df_pred['Pred_mean'] - df_pred['Total_Unc'],
                     df_pred['Pred_mean'] + df_pred['Total_Unc'],
-                    color="lightsteelblue", alpha=0.3, label='Total Uncertainty')
-    ax.fill_between(df_pred["Cycle"].to_numpy(), df_pred['Pred_mean'] - df_pred['Total_Unc'],
-                    df_pred['Pred_mean'] - df_pred['Aleatoric'],
-                    color="lightsteelblue", alpha=0.3)
-    ax.fill_between(df_pred["Cycle"].to_numpy(),
-                    df_pred['Pred_mean'] - df_pred['Aleatoric'],
-                    df_pred['Pred_mean'] + df_pred['Aleatoric'],
-                    color=pal[1], alpha=0.4, label='Aleatoric')
+                    color="blue", alpha=0.1, label='Total_Unc')
+    # plt.plot(df_pred["Cycle"], df_pred['Pred_mean'] - df_pred['Total_Unc'], color='lightblue', linewidth=1.2)
+    # plt.plot(df_pred["Cycle"], df_pred['Pred_mean'] + df_pred['Total_Unc'], color='lightblue', linewidth=1.2)
     plt.grid(axis='y', linestyle='--', alpha=0.7)
     ax.legend(loc='best')
     plt.show()

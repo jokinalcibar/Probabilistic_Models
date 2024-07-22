@@ -18,7 +18,9 @@ processed_data_path = "./data/processed/processed_dataset.xlsx"
 
 # model artifact paths
 checkpoint_path = "./results/model_artifact/Checkpoints/aging_capacity.ckpt"
+ckpt_path = "./results/model_artifact/Checkpoints"
 history_path = "./results/model_artifact/History/training_history.pkl"
+his_path = "./results/model_artifact/History"
 data_path = "./results/model_artifact/Data"
 models_path = "./results/model_artifact/Model"
 

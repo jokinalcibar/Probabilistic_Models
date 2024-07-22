@@ -23,10 +23,13 @@ import configs.config as cfg
 from src.data.preprocess import pad_cycle, reshape_data, normalize_data
 from src.evaluation.metrics import get_prob_metrics_cap
 from src.evaluation.plots import metrics_image, plot_history, total_uncertainty_cap, uncertainty_pred_cap, \
-    model_cal_sharp
+    model_cal_sharp, plot_histories
+from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_reparam import BCNN_VI_LRT
-# from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
-# from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
+from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
+from src.models.Bayesian_Neural_Networks.BNN_MCMC.bcnn_mcmc import BCNN_MCMC
+# from src.models.Bayesian_Neural_Networks.BNN_MCMC.bcnn_mcmc_v2 import BCNN_MCMC
+from src.models.Bayesian_Neural_Networks.BNN_DE.bcnn_de import CNN_DeepEnsemble
 from src.utils.file_processing import delete_all_files
 
 
@@ -102,31 +105,80 @@ class Pipeline:
         # y_train = np.load(os.path.join(cfg.data_path, "y_train.npy"))
         # y_test = np.load(os.path.join(cfg.data_path, "y_test.npy"))
 
-    def model_training(self, train=True):
+    def model_training(self, model, train=True):
         self.logger.info("Training model...")
         self.params = {"filter_1D": 16, "filter_2D": 8, "filter_3D": 16,
                        "Kernel_size_1D": 3, "Kernel_size_2D": 2, "Kernel_size_3D": 2,
                        "padding": "same", "Initializer": "GlorotUniform",
                        "Dropout_1D": 0.1, "Dropout_2D": 0.1, "Dropout_3D": 0,
-                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 2500, "batch_size": 16, "optimizer": "Adam",
+                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 100, "batch_size": 16, "optimizer": "Adam",
                        "activation": "relu", "learning_rate": 0.01, "betas": (0.8, 0.99), "weight_decay": 1e-6,
                        "loss": "gaussian_nll", "mc_inference": 100
                        }
 
-        # self.pred_model = CNN_MCD(input_shape=self.X_train.shape[1:], params=self.params)
-        self.pred_model = BCNN_VI_LRT(X_train=self.X_train, params=self.params)
+        if model == "MCD":
+            self.pred_model = CNN_MCD(X_train=self.X_train, params=self.params)
+            if train:
+                # Train the model
+                self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
+                                                           check_path=cfg.checkpoint_path,
+                                                           history_path=cfg.history_path)
+            else:
+                # Load weights
+                self.pred_model.model.load_weights(cfg.checkpoint_path)
+                # Load History
+                with open(cfg.history_path, "rb") as file_pi:
+                    self.history = pickle.load(file_pi)
 
-        if train:
-            # Train the model
-            self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
-                                                       check_path=cfg.checkpoint_path, history_path=cfg.history_path)
-        else:
-            # Load weights
-            self.pred_model.model.load_weights(cfg.checkpoint_path)
-            # print('Model Weights:', self.BCNN.model.get_weights())
-            # Load History
-            with open(cfg.history_path, "rb") as file_pi:
-                self.history = pickle.load(file_pi)
+        elif model == "VI_LRT":
+            self.pred_model = BCNN_VI_LRT(X_train=self.X_train, params=self.params)
+            if train:
+                # Train the model
+                self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
+                                                           check_path=cfg.checkpoint_path,
+                                                           history_path=cfg.history_path)
+            else:
+                # Load weights
+                self.pred_model.model.load_weights(cfg.checkpoint_path)
+                # Load History
+                with open(cfg.history_path, "rb") as file_pi:
+                    self.history = pickle.load(file_pi)
+
+        elif model == "VI_FO":
+            self.pred_model = BCNN_VI_FO(X_train=self.X_train, params=self.params)
+            if train:
+                # Train the model
+                self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
+                                                           check_path=cfg.checkpoint_path,
+                                                           history_path=cfg.history_path)
+            else:
+                # Load weights
+                self.pred_model.model.load_weights(cfg.checkpoint_path)
+                # Load History
+                with open(cfg.history_path, "rb") as file_pi:
+                    self.history = pickle.load(file_pi)
+
+        elif model == "MCMC":
+            model_mcmc = BCNN_MCMC(self.X_train, self.params)
+            samples, is_accepted, final_kernel_results = model_mcmc.run_mcmc(self.X_train, self.y_train)
+
+
+        elif model == "DE":
+            self.pred_model = CNN_DeepEnsemble(self.X_train, self.params, num_models=5)
+            if train:
+                # Train the model
+                self.history = self.pred_model.train_models(X_train=self.X_train, Y_train=self.y_train,
+                                                           check_path=cfg.checkpoint_path,
+                                                           history_path=cfg.history_path)
+            else:
+                # Load weights
+                for i, model in enumerate(self.pred_model.models):
+                    model.load_weights(f"{cfg.checkpoint_path}_model_{i}")
+                # Load History
+                with open(cfg.history_path, "rb") as file_pi:
+                    self.history = pickle.load(file_pi)
+
+            plot_histories(self.history, cfg.img_path)
 
     def model_evaluation(self):
         self.logger.info("Evaluating model...")
@@ -169,6 +221,10 @@ class Pipeline:
 
         # Get Calibration and sharpness
         model_cal_sharp(self.df_pred, cfg.img_path)
+
+        if model == "DE":
+            plot_histories(self.history, cfg.img_path)
+
 
     def mlflow_save_params_metrics(self):
         self.logger.info("Saving params...")
@@ -218,9 +274,9 @@ if __name__ == '__main__':
         pipeline.preprocessing(proccesing=False)
         pipeline.split_data()
         pipeline.mlflow_save_data()
-        pipeline.model_training(train=True)
-        pipeline.model_evaluation()
-        pipeline.get_metrics()
+        pipeline.model_training(model="DE", train=False)
+        # pipeline.model_evaluation()
+        # pipeline.get_metrics()
         # pipeline.mlflow_save_params_metrics()
         # pipeline.mlflow_save_artifacts()
         # pipeline.mlflow_save_model()
