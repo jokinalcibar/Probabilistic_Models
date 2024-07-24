@@ -122,9 +122,7 @@ def metrics_image(df_metrics, results_path):
 
 
 def model_cal_sharp(df_pred, results_path):
-    # Set plot style
     # Assuming uct.viz.set_style() sets the desired style for both subplots
-    uct.viz.set_style()
     uct.viz.update_rc('figure.dpi', 130)
     uct.viz.update_rc('text.usetex', False)
 

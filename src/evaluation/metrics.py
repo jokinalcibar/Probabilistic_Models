@@ -95,7 +95,7 @@ def get_prob_metrics_cap(df_pred):
        """
     df_result = pd.DataFrame()
     df_result["Battery"] = [df_pred['Battery'][0]]
-    std = df_pred['Epistemic']
+    std = df_pred['Total_Unc']
     metrics = uct.metrics.get_all_metrics(df_pred["Pred_mean"].values[::], std.values[::],
                                           df_pred["Actual"].values[::])
 
