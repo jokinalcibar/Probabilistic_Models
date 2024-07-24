@@ -31,6 +31,7 @@ from src.models.Bayesian_Neural_Networks.BNN_DE.bcnn_de import CNN_DeepEnsemble
 from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_reparam import BCNN_VI_LRT
+from src.models.Deep_Gaussian_Process.deep_gp import DeepGP
 from src.models.Gaussian_Process.gp import GP
 from src.utils.file_processing import delete_all_files
 
@@ -62,7 +63,7 @@ class Pipeline:
         if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE"]:
             self.features = ["current_battery", "voltage_battery", "temp_battery", "time"]
 
-        if self.model_type in ["GP"]:
+        if self.model_type in ["GP", "DGP"]:
             self.features = ["cycle"]
 
         self.target = "capacity"
@@ -103,17 +104,21 @@ class Pipeline:
             # Normalize values
             self.X_train, self.X_test = normalize_data(self.X_train, self.X_test)
 
-        if self.model_type in ["GP"]:
+        if self.model_type in ["GP", "DGP"]:
+            # Aggregating data for each cycle per battery ID
+            aggregated_train = self.train_df.groupby(['id', 'cycle']).agg({
+                'capacity': 'first'  # First value (assuming it doesn't change per cycle)
+            }).reset_index()
 
+            aggregated_test = self.test_df.groupby(['id', 'cycle']).agg({
+                'capacity': 'first'  # First value (assuming it doesn't change per cycle)
+            }).reset_index()
 
-            self.X_train = self.train_df[self.features].iloc[:1000].to_numpy()
-            self.y_train = self.train_df[self.target].iloc[:1000].to_numpy()
+            self.X_train = aggregated_train[self.features].to_numpy()
+            self.y_train = aggregated_train[self.target].to_numpy()
 
-            self.X_test = self.test_df[self.features].iloc[:100].to_numpy()
-            self.y_test = self.test_df[self.target].iloc[:100].to_numpy()
-
-            # Normalize values
-            self.X_train, self.X_test = normalize_data(self.X_train, self.X_test)
+            self.X_test = aggregated_test[self.features].to_numpy()
+            self.y_test = aggregated_test[self.target].to_numpy()
 
     def mlflow_save_data(self):
         #  Save train and test data for mlflow
@@ -133,21 +138,28 @@ class Pipeline:
                        "Kernel_size_1D": 3, "Kernel_size_2D": 2, "Kernel_size_3D": 2,
                        "padding": "same", "Initializer": "GlorotUniform",
                        "Dropout_1D": 0.1, "Dropout_2D": 0.1, "Dropout_3D": 0,
-                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 50, "batch_size": 16, "optimizer": "Adam",
+                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 200, "batch_size": 16, "optimizer": "Adam",
                        "activation": "relu", "learning_rate": 0.01, "betas": (0.8, 0.99), "weight_decay": 1e-6,
                        "loss": "gaussian_nll", "mc_inference": 100
                        }
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DGP"]:
+
             if self.model_type == "MCD":
                 self.logger.info("Training CNN with Monte Carlo Dropout")
                 self.pred_model = CNN_MCD(X_train=self.X_train, params=self.params)
+
             elif self.model_type == "VI_LRT":
                 self.logger.info("Training BCNN with Variational Inference --> ReparametrizationTrick")
                 self.pred_model = BCNN_VI_LRT(X_train=self.X_train, params=self.params)
+
             elif self.model_type == "VI_FO":
                 self.logger.info("Training BCNN with Variational Inference --> Flipout")
                 self.pred_model = BCNN_VI_FO(X_train=self.X_train, params=self.params)
+
+            elif self.model_type == "DGP":
+                self.logger.info("Training Deep Gaussian Process")
+                self.pred_model = DeepGP(X_train=self.X_train, params=self.params)
 
             if train:
                 self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
@@ -175,11 +187,12 @@ class Pipeline:
                 with open(cfg.history_path, "rb") as file_pi:
                     self.history = pickle.load(file_pi)
 
+
         elif self.model_type == "GP":
             self.logger.info("Training Gaussian Process")
             self.pred_model = GP(self.X_train, self.params)
-            self.pred_model.train_model(self.y_train, check_path=cfg.checkpoint_path,
-                                        history_path=cfg.history_path)
+            self.pred_model.train_model(self.y_train)
+
 
     def model_evaluation(self):
         self.logger.info("Evaluating model...")
@@ -187,7 +200,7 @@ class Pipeline:
         # Delete results path images to save the new ones
         delete_all_files(cfg.results_path)
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "GP"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "GP", "DGP"]:
             if self.model_type == "DE":
                 self.predictions = self.pred_model.evaluate_ensemble(self.X_test)
             elif self.model_type == "GP":
@@ -210,27 +223,29 @@ class Pipeline:
     def get_metrics(self):
         self.logger.info("Getting metrics...")
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "GP", "DGP"]:
             self.acc, self.cal, self.sharp, self.score = get_prob_metrics_cap(self.df_pred)
             self.acc["mse"] = ((self.df_pred['Actual'] - self.df_pred['Pred_mean']) ** 2).mean()
 
+            # Model-specific plotting
             if self.model_type == "DE":
                 plot_histories(self.history, cfg.img_path)
-            else:
+            elif self.model_type != "GP":  # Ensure GP does not use generic plotting if not intended
                 plot_history(self.history, cfg.img_path)
 
+            # Generate and save images for each set of metrics
             metrics_image(self.acc, cfg.results_path + "/accuracy_metrics.png")
             metrics_image(self.cal, cfg.results_path + "/calibration_metrics.png")
             metrics_image(self.sharp, cfg.results_path + "/sharpness_metrics.png")
             metrics_image(self.score, cfg.results_path + "/score_metrics.png")
 
+            # Functions applicable to all prob_metric_models
             total_uncertainty_cap(self.df_pred, cfg.img_path)
-
             model_cal_sharp(self.df_pred, cfg.img_path)
 
-            if self.model_type != "DE":
+            # Uncertainty prediction capabilities specific to certain probabilistic models
+            if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DGP"]:
                 uncertainty_pred_cap(self.df_pred, cfg.img_path)
-
 
         elif self.model_type == "MCMC":
             self.logger.warning("MCMC metrics not implemented yet.")
@@ -288,7 +303,7 @@ if __name__ == '__main__':
         # Retrieves the experiment id from the already created project
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
-    model = "GP"
+    model = "DGP"
     train = False
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=cfg.mlflow_run_name):
@@ -299,7 +314,7 @@ if __name__ == '__main__':
         pipeline.mlflow_save_data()
         pipeline.model_training()
         pipeline.model_evaluation()
-        # pipeline.get_metrics()
+        pipeline.get_metrics()
         # pipeline.mlflow_save_params_metrics()
         # pipeline.mlflow_save_artifacts()
         # pipeline.mlflow_save_model()
