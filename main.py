@@ -31,8 +31,8 @@ from src.models.Bayesian_Neural_Networks.BNN_DE.bcnn_de import CNN_DeepEnsemble
 from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_reparam import BCNN_VI_LRT
-from src.models.Deep_Gaussian_Process.deep_gp import DeepGP
-from src.models.Gaussian_Process.gp import GP
+from src.models.Gaussian_Processes.deep_gp import DeepGP
+from src.models.Gaussian_Processes.gp import GP
 from src.utils.file_processing import delete_all_files
 
 
