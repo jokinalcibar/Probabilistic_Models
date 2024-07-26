@@ -31,8 +31,8 @@ from src.models.Bayesian_Neural_Networks.BNN_DE.bcnn_de import CNN_DeepEnsemble
 from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_reparam import BCNN_VI_LRT
-from src.models.Gaussian_Processes.deep_gp import DeepGP
-from src.models.Gaussian_Processes.gp import GP
+from src.models.Gaussian_Processes.Deep_GP.deep_gp import DeepGP
+from src.models.Gaussian_Processes.Standard_GP.gp import GP
 from src.utils.file_processing import delete_all_files
 
 
@@ -60,10 +60,10 @@ class Pipeline:
         self.sharp = None
         self.score = None
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "DGP"]:
             self.features = ["current_battery", "voltage_battery", "temp_battery", "time"]
 
-        if self.model_type in ["GP", "DGP"]:
+        if self.model_type in ["GP"]:
             self.features = ["cycle"]
 
         self.target = "capacity"
@@ -96,7 +96,7 @@ class Pipeline:
         self.test_df = self.data_padded[self.data_padded['id'] == self.test_battery_id]
         self.test_df.reset_index(inplace=True, drop=True)
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "DGP"]:
             # Select features, split and reshape
             self.X_train, self.y_train = reshape_data(self.train_df, ['id', 'cycle'], self.features, self.target)
             self.X_test, self.y_test = reshape_data(self.test_df, ['id', 'cycle'], self.features, self.target)
@@ -104,7 +104,7 @@ class Pipeline:
             # Normalize values
             self.X_train, self.X_test = normalize_data(self.X_train, self.X_test)
 
-        if self.model_type in ["GP", "DGP"]:
+        if self.model_type in ["GP"]:
             # Aggregating data for each cycle per battery ID
             aggregated_train = self.train_df.groupby(['id', 'cycle']).agg({
                 'capacity': 'first'  # First value (assuming it doesn't change per cycle)
@@ -138,7 +138,7 @@ class Pipeline:
                        "Kernel_size_1D": 3, "Kernel_size_2D": 2, "Kernel_size_3D": 2,
                        "padding": "same", "Initializer": "GlorotUniform",
                        "Dropout_1D": 0.1, "Dropout_2D": 0.1, "Dropout_3D": 0,
-                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 200, "batch_size": 16, "optimizer": "Adam",
+                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 100, "batch_size": 32, "optimizer": "Adam",
                        "activation": "relu", "learning_rate": 0.01, "betas": (0.8, 0.99), "weight_decay": 1e-6,
                        "loss": "gaussian_nll", "mc_inference": 100
                        }
@@ -159,7 +159,7 @@ class Pipeline:
 
             elif self.model_type == "DGP":
                 self.logger.info("Training Deep Gaussian Process")
-                self.pred_model = DeepGP(X_train=self.X_train, params=self.params)
+                self.pred_model = DeepGP(X_train=pipeline.X_train, params=pipeline.params)
 
             if train:
                 self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
@@ -193,7 +193,6 @@ class Pipeline:
             self.pred_model = GP(self.X_train, self.params)
             self.pred_model.train_model(self.y_train)
 
-
     def model_evaluation(self):
         self.logger.info("Evaluating model...")
 
@@ -207,7 +206,7 @@ class Pipeline:
                 self.predictions = self.pred_model.evaluate_model(self.X_test, self.y_train)
             else:
                 self.predictions = self.pred_model.evaluate_model(self.X_test,
-                                                                  mc_iterations=self.params["mc_inference"])
+                                                                          mc_iterations=self.params["mc_inference"])
 
             self.df_pred = pd.DataFrame(self.predictions)
             self.df_pred['Battery'] = self.test_df['id'].unique()[0]
@@ -304,7 +303,7 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     model = "DGP"
-    train = False
+    train = True
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=cfg.mlflow_run_name):
         pipeline = Pipeline(model, train)
