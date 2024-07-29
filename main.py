@@ -204,6 +204,8 @@ class Pipeline:
                 self.predictions = self.pred_model.evaluate_ensemble(self.X_test)
             elif self.model_type == "GP":
                 self.predictions = self.pred_model.evaluate_model(self.X_test, self.y_train)
+            elif self.model_type == "DGP":
+                self.predictions = self.pred_model.evaluate_model(self.X_test)
             else:
                 self.predictions = self.pred_model.evaluate_model(self.X_test,
                                                                           mc_iterations=self.params["mc_inference"])
@@ -243,7 +245,7 @@ class Pipeline:
             model_cal_sharp(self.df_pred, cfg.img_path)
 
             # Uncertainty prediction capabilities specific to certain probabilistic models
-            if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DGP"]:
+            if self.model_type in ["MCD", "VI_LRT", "VI_FO"]:
                 uncertainty_pred_cap(self.df_pred, cfg.img_path)
 
         elif self.model_type == "MCMC":
@@ -303,7 +305,7 @@ if __name__ == '__main__':
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
     model = "DGP"
-    train = True
+    train = False
 
     with mlflow.start_run(experiment_id=experiment_id, run_name=cfg.mlflow_run_name):
         pipeline = Pipeline(model, train)
@@ -314,6 +316,6 @@ if __name__ == '__main__':
         pipeline.model_training()
         pipeline.model_evaluation()
         pipeline.get_metrics()
-        # pipeline.mlflow_save_params_metrics()
-        # pipeline.mlflow_save_artifacts()
+        pipeline.mlflow_save_params_metrics()
+        pipeline.mlflow_save_artifacts()
         # pipeline.mlflow_save_model()

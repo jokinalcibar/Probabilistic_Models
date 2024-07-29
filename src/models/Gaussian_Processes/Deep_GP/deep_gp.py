@@ -13,7 +13,6 @@ import tensorflow as tf
 import tensorflow_probability as tfp
 from keras.layers import Flatten, GlobalAveragePooling1D, Conv1D, Dense, Layer
 from keras.models import Sequential
-from tqdm import tqdm
 
 import configs.config as cfg
 from src.utils.file_processing import delete_all_files
@@ -160,31 +159,14 @@ class DeepGP:
 
         return self.history.history
 
-    def evaluate_model(self, x_test, mc_iterations=100):
-        predictions = []
-        aleatoric_variances = []
+    def evaluate_model(self, x_test):
+        pred_distribution = self.model(x_test)
 
-        for _ in tqdm(range(mc_iterations), desc="Processing iterations"):
-            pred_distribution = self.model(x_test)
-            predictions.append(pred_distribution.mean().numpy())
-            aleatoric_variances.append(pred_distribution.variance().numpy())
-
-        predictions = np.stack(predictions, axis=1)
-        aleatoric_variances = np.stack(aleatoric_variances, axis=1)
-
-        # Epistemic uncertainty
-        prediction_mean = np.mean(predictions, axis=1)
-        epistemic_variance = np.var(predictions, axis=1)
-
-        # Aleatoric uncertainty (average of the model's predicted variances)
-        aleatoric_variance = np.mean(aleatoric_variances, axis=1)
-
-        # Total uncertainty (law of total variance)
-        total_variance = epistemic_variance + aleatoric_variance
+        # Compute the mean and covariance of the posterior predictive distribution
+        y_mean, y_var = pred_distribution.mean(), pred_distribution.variance()
+        y_std = np.sqrt(y_var)
 
         return {
-            'Pred_mean': np.squeeze(prediction_mean),
-            'Epistemic': np.squeeze(np.sqrt(epistemic_variance)),
-            'Aleatoric': np.squeeze(np.sqrt(aleatoric_variance)),
-            'Total_Unc': np.squeeze(np.sqrt(total_variance))
+            'Pred_mean': np.squeeze(y_mean),
+            'Total_Unc': np.squeeze(y_std)
         }
