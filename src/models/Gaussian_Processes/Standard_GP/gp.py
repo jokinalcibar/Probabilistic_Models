@@ -9,6 +9,9 @@ import numpy as np
 import tensorflow as tf
 import tensorflow_probability as tfp
 
+import configs.config as cfg
+from src.utils.file_processing import delete_all_files
+
 tfb = tfp.bijectors
 tfd = tfp.distributions
 psd_kernels = tfp.math.psd_kernels
@@ -34,7 +37,9 @@ class GP:
             index_points=self.observation_index_points,  # X_train
             observation_noise_variance=self.observation_noise_variance)
 
-    def train_model(self, observations):
+    def train_model(self, observations, check_path):
+        delete_all_files(cfg.ckpt_path)
+        delete_all_files(cfg.his_path)
         observations = tf.convert_to_tensor(observations, dtype=tf.float64)
 
         optimizer = tf.optimizers.Adam(learning_rate=self.params["learning_rate"], beta_1=.5, beta_2=.99)
@@ -50,6 +55,10 @@ class GP:
                 print(f"Step {i}: NLL = {loss.numpy()}")
 
         print(f"Final NLL = {loss.numpy()}")
+
+        # Assuming `gp` is an instance of your GP class
+        checkpoint = tf.train.Checkpoint(model=self.gp)
+        checkpoint.save(check_path)
 
     def evaluate_model(self, index_points, observations):
         # Convert index_points and observations to tensors

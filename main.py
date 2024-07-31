@@ -8,12 +8,13 @@ Created on 7/17/24 at 17:53:03
 # mlflow ui --backend-store-uri "./results/mlruns"
 # mlflow gc --backend-store-uri "./results/mlruns"
 
-# import argparse
+import argparse
 # Mock modules for data loading, model building, training, and evaluation
 # These should be replaced with actual implementation files/modules
 import logging
 import os
 import pickle
+import time
 
 import mlflow
 import numpy as np
@@ -33,6 +34,7 @@ from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_reparam import BCNN_VI_LRT
 from src.models.Gaussian_Processes.Deep_GP.deep_gp import DeepGP
 from src.models.Gaussian_Processes.Standard_GP.gp import GP
+from src.models.Bayesian_Neural_Networks.BNN_LA.bcnn_la import CNN_LA
 from src.utils.file_processing import delete_all_files
 
 
@@ -59,8 +61,10 @@ class Pipeline:
         self.cal = None
         self.sharp = None
         self.score = None
+        self.training_time = None
+        self.testing_time = None
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "DGP"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "DGP", "LA"]:
             self.features = ["current_battery", "voltage_battery", "temp_battery", "time"]
 
         if self.model_type in ["GP"]:
@@ -96,7 +100,7 @@ class Pipeline:
         self.test_df = self.data_padded[self.data_padded['id'] == self.test_battery_id]
         self.test_df.reset_index(inplace=True, drop=True)
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "DGP"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "DGP", "LA"]:
             # Select features, split and reshape
             self.X_train, self.y_train = reshape_data(self.train_df, ['id', 'cycle'], self.features, self.target)
             self.X_test, self.y_test = reshape_data(self.test_df, ['id', 'cycle'], self.features, self.target)
@@ -134,16 +138,20 @@ class Pipeline:
 
     def model_training(self):
         self.logger.info("Training model...")
+
         self.params = {"filter_1D": 16, "filter_2D": 8, "filter_3D": 16,
                        "Kernel_size_1D": 3, "Kernel_size_2D": 2, "Kernel_size_3D": 2,
                        "padding": "same", "Initializer": "GlorotUniform",
                        "Dropout_1D": 0.1, "Dropout_2D": 0.1, "Dropout_3D": 0,
-                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 100, "batch_size": 32, "optimizer": "Adam",
+                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 300, "batch_size": 32, "optimizer": "Adam",
                        "activation": "relu", "learning_rate": 0.01, "betas": (0.8, 0.99), "weight_decay": 1e-6,
                        "loss": "gaussian_nll", "mc_inference": 100
                        }
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DGP"]:
+        # Start timing
+        start_time = time.time()
+
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DGP", "LA"]:
 
             if self.model_type == "MCD":
                 self.logger.info("Training CNN with Monte Carlo Dropout")
@@ -161,7 +169,12 @@ class Pipeline:
                 self.logger.info("Training Deep Gaussian Process")
                 self.pred_model = DeepGP(X_train=pipeline.X_train, params=pipeline.params)
 
-            if train:
+            elif self.model_type == "LA":
+                self.logger.info("Training BCNN with Laplace aproximation")
+                self.pred_model = CNN_LA(X_train=pipeline.X_train, params=pipeline.params)
+
+            if self.train:
+
                 self.history = self.pred_model.train_model(X_train=self.X_train, Y_train=self.y_train,
                                                            check_path=cfg.checkpoint_path,
                                                            history_path=cfg.history_path)
@@ -177,7 +190,8 @@ class Pipeline:
         elif self.model_type == "DE":
             self.logger.info("Training Deep Ensembles of CNN")
             self.pred_model = CNN_DeepEnsemble(self.X_train, self.params, num_models=5)
-            if train:
+
+            if self.train:
                 self.history = self.pred_model.train_models(X_train=self.X_train, Y_train=self.y_train,
                                                             check_path=cfg.checkpoint_path,
                                                             history_path=cfg.history_path)
@@ -191,7 +205,12 @@ class Pipeline:
         elif self.model_type == "GP":
             self.logger.info("Training Gaussian Process")
             self.pred_model = GP(self.X_train, self.params)
-            self.pred_model.train_model(self.y_train)
+            self.pred_model.train_model(self.y_train, check_path=cfg.checkpoint_path)
+
+        # End timing
+        end_time = time.time()
+        self.training_time = end_time - start_time  # Training time in seconds
+        self.logger.info(f"Training completed in {self.training_time:.2f} seconds.")
 
     def model_evaluation(self):
         self.logger.info("Evaluating model...")
@@ -199,32 +218,46 @@ class Pipeline:
         # Delete results path images to save the new ones
         delete_all_files(cfg.results_path)
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "GP", "DGP"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "MCMC", "DE", "GP", "DGP", "LA"]:
             if self.model_type == "DE":
+                start_time = time.time()
                 self.predictions = self.pred_model.evaluate_ensemble(self.X_test)
             elif self.model_type == "GP":
+                start_time = time.time()
                 self.predictions = self.pred_model.evaluate_model(self.X_test, self.y_train)
             elif self.model_type == "DGP":
+                start_time = time.time()
                 self.predictions = self.pred_model.evaluate_model(self.X_test)
-            else:
+            elif self.model_type == "MCMC":
+                start_time = time.time()
+                self.logger.warning("MCMC evaluation not implemented yet.")
+            elif self.model_type == "LA":
+                start_time = time.time()
                 self.predictions = self.pred_model.evaluate_model(self.X_test,
-                                                                          mc_iterations=self.params["mc_inference"])
+                                                                  num_samples=self.params["mc_inference"])
+            else:
+                start_time = time.time()
+                self.predictions = self.pred_model.evaluate_model(self.X_test,
+                                                                  mc_iterations=self.params["mc_inference"])
 
-            self.df_pred = pd.DataFrame(self.predictions)
-            self.df_pred['Battery'] = self.test_df['id'].unique()[0]
-            self.df_pred['Cycle'] = self.test_df['cycle'].unique()
-            self.df_pred['Actual'] = np.squeeze(self.y_test)
+            # End timing
+            end_time = time.time()
+            self.testing_time = end_time - start_time  # Testing time in seconds
 
-            columns = ['Battery', 'Cycle'] + list(self.predictions.keys()) + ['Actual']
-            self.df_pred = self.df_pred[columns]
+        self.df_pred = pd.DataFrame(self.predictions)
+        self.df_pred['Battery'] = self.test_df['id'].unique()[0]
+        self.df_pred['Cycle'] = self.test_df['cycle'].unique()
+        self.df_pred['Actual'] = np.squeeze(self.y_test)
 
-        elif self.model_type == "MCMC":
-            self.logger.warning("MCMC evaluation not implemented yet.")
+        columns = ['Battery', 'Cycle'] + list(self.predictions.keys()) + ['Actual']
+        self.df_pred = self.df_pred[columns]
+
+        self.logger.info(f"Evaluation completed in {self.testing_time:.2f} seconds.")
 
     def get_metrics(self):
         self.logger.info("Getting metrics...")
 
-        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "GP", "DGP"]:
+        if self.model_type in ["MCD", "VI_LRT", "VI_FO", "DE", "GP", "DGP", "LA"]:
             self.acc, self.cal, self.sharp, self.score = get_prob_metrics_cap(self.df_pred)
             self.acc["mse"] = ((self.df_pred['Actual'] - self.df_pred['Pred_mean']) ** 2).mean()
 
@@ -245,7 +278,7 @@ class Pipeline:
             model_cal_sharp(self.df_pred, cfg.img_path)
 
             # Uncertainty prediction capabilities specific to certain probabilistic models
-            if self.model_type in ["MCD", "VI_LRT", "VI_FO"]:
+            if self.model_type in ["MCD", "VI_LRT", "VI_FO", "LA"]:
                 uncertainty_pred_cap(self.df_pred, cfg.img_path)
 
         elif self.model_type == "MCMC":
@@ -265,6 +298,10 @@ class Pipeline:
         mlflow.log_metric(f"test_crps", self.score['crps'].values[0])
         mlflow.log_metric(f"test_nll", self.score['nll'].values[0])
 
+        # Log training and testing times
+        mlflow.log_metric("training_time", self.training_time)
+        mlflow.log_metric("testing_time", self.testing_time)
+
     def mlflow_save_artifacts(self):
         self.logger.info("Saving additional artifacts...")
         # Log Results
@@ -272,14 +309,10 @@ class Pipeline:
         # Log Models
         mlflow.log_artifact(f"{cfg.model_artifacts_path}")
 
-    def mlflow_save_model(self):
-        self.logger.info("Saving model...")
-        pass
-
 
 # def parse_arguments():
 #     parser = argparse.ArgumentParser(description='Run the battery degradation prediction pipeline.')
-#     parser.add_argument('--model', type=str, choices=['MCD', 'VI_LRT', 'VI_FO', 'MCMC', 'DE'],
+#     parser.add_argument('--model', type=str, choices=['MCD', 'VI_LRT', 'VI_FO', 'MCMC', 'DE', 'GP', 'DGP', 'LA'],
 #                         required=True, help='Type of model to use')
 #     parser.add_argument('--train', action='store_true', help='Train the model (default is to load pre-trained model)')
 #     return parser.parse_args()
@@ -304,10 +337,11 @@ if __name__ == '__main__':
         # Retrieves the experiment id from the already created project
         experiment_id = client.get_experiment_by_name(cfg.registered_model_name).experiment_id
 
-    model = "DGP"
-    train = False
+    model = "LA"
+    train = True
 
-    with mlflow.start_run(experiment_id=experiment_id, run_name=cfg.mlflow_run_name):
+    # with mlflow.start_run(experiment_id=experiment_id, run_name=f"{args.model}"):
+    with mlflow.start_run(experiment_id=experiment_id, run_name=f"{cfg.mlflow_run_name}"):
         pipeline = Pipeline(model, train)
         pipeline.load_data()
         pipeline.preprocessing(proccesing=False)
@@ -318,4 +352,3 @@ if __name__ == '__main__':
         pipeline.get_metrics()
         pipeline.mlflow_save_params_metrics()
         pipeline.mlflow_save_artifacts()
-        # pipeline.mlflow_save_model()

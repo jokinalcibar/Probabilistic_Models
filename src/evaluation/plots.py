@@ -101,7 +101,7 @@ def total_uncertainty_cap(df_pred, img_path):
     # plt.plot(df_pred["Cycle"], df_pred['Pred_mean'] + df_pred['Total_Unc'], color='lightblue', linewidth=1.2)
     plt.grid(axis='y', linestyle='--', alpha=0.7)
     ax.legend(loc='best')
-    plt.show()
+    # plt.show()
     fig.savefig(f"{img_path}/Capacity_fade_{batt_name}_Total_Unc.png")
     # fig.savefig(f"{img_path}")
     plt.close(fig)
