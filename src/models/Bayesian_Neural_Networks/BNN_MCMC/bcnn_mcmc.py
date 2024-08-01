@@ -34,7 +34,7 @@ class BCNN_MCMC:
                 activation=self.params["activation"],
                 input_shape=self.input_shape
             ),
-            GlobalAveragePooling1D(),
+            # GlobalAveragePooling1D(),
             Flatten(),
             Dense(self.params["FC_layer1"], activation=self.params["activation"]),
             Dense(2, activation=None),  # Outputting mean and variance
