@@ -59,16 +59,16 @@ class Laplace:
                 param.assign(tf.reshape(param_vector[idx:idx + param_size], param.shape))
                 idx += param_size
 
+
     @tf.function
     def jacobian_params(self, X):
         with tf.GradientTape() as tape:
             dist = self.model(X)
-            output = tf.concat([dist.loc, dist.scale], axis=-1)
+            output = dist.mean()
         jacobian = tape.jacobian(output, self.model.trainable_variables)
         jacobian = [tf.reshape(j, [tf.shape(output)[0], -1]) for j in jacobian]
         jacobian = tf.concat(jacobian, axis=1)
         return jacobian, output
-
 
     @tf.function
     def hessian(self, X, y):
@@ -89,7 +89,13 @@ class Laplace:
         self.loss = tf.constant(0.0, dtype=tf.float32)
 
         for X, y in train_dataset:
+            # This is a diagonal approximation of the hessian matrix
+            # jac, _ = self.jacobian_params(X)
+            # hess = tf.eye(tf.shape(X)[0], dtype=tf.float32)
+            # precision += tf.linalg.matmul(jac, hess, transpose_a=True) @ jac
+
             hess = self.hessian(X, y)
+
             precision += hess
             dist = self.model(X)
             # Convert y to the same dtype as dist.loc
@@ -100,7 +106,7 @@ class Laplace:
         self.Hessian = precision  # This is the Hessian
         self.cov = tf.linalg.inv(precision)  # This is the inverse of Hessian or covariance matrix
 
-    @tf.function
+    # @tf.function
     def linear_sampling(self, X, num_samples=100):
         """
         Perform linear sampling for Laplace Approximation predictions.
@@ -142,28 +148,18 @@ class Laplace:
         # 2. Compute the Jacobian of the model output with respect to parameters.
         jac, model_map = self.jacobian_params(X)
 
-
-        # Split the Jacobian into two parts: one for mean, one for scale
-        jac_mean, jac_scale = tf.split(jac, 2, axis=1)
-
-        # Compute offsets for mean and scale separately
-        offset_mean = model_map[:, 0:1] - tf.matmul(jac_mean, tf.expand_dims(theta_map, -1))
-        offset_scale = model_map[:, 1:2] - tf.matmul(jac_scale, tf.expand_dims(theta_map, -1))
+        # Compute offset for mean
+        offset = model_map - tf.matmul(jac, tf.expand_dims(theta_map, -1))
 
         # Reparameterization trick
         covs = tf.matmul(self.cov, tf.random.normal([self.num_params, num_samples]))
         theta_samples = theta_map + tf.transpose(covs)  # num_samples x num_params
 
-        # Compute predictions for mean and scale
-        preds_mean = offset_mean + tf.matmul(jac_mean, tf.expand_dims(theta_samples, -1))
-        preds_scale = offset_scale + tf.matmul(jac_scale, tf.expand_dims(theta_samples, -1))
+        # Compute predictions for mean
+        preds = offset + tf.matmul(jac, tf.expand_dims(theta_samples, -1))
+        preds = tf.transpose(tf.squeeze(preds, axis=-1))
 
-        # Reshape and apply activation to scale
-        preds_mean = tf.transpose(tf.squeeze(preds_mean, axis=-1))
-        preds_scale = tf.transpose(tf.squeeze(preds_scale, axis=-1))
-        preds_scale = 1e-3 + tf.math.softplus(0.05 * preds_scale)
-
-        return preds_mean, preds_scale, model_map
+        return preds, model_map
 
     def predict(self, X, sampling_method="linear", num_samples=10000):
         """
@@ -192,11 +188,11 @@ class Laplace:
         taking into account both epistemic and aleatoric uncertainty.
         """
         if sampling_method == "linear":
-            preds_mean, preds_scale, preds_map = self.linear_sampling(X, num_samples)
+            preds_mean, preds_map = self.linear_sampling(X, num_samples)
         else:
             raise ValueError(f"Unsupported sampling method: {sampling_method}")
 
-        return preds_mean, preds_scale, preds_map
+        return preds_mean, preds_map
 
 
 class CNN_LA:
@@ -216,7 +212,7 @@ class CNN_LA:
                 activation=params["activation"]
             ),
             # MaxPooling1D(pool_size=4),
-            Dropout(rate=params["Dropout_1D"]),
+            # Dropout(rate=params["Dropout_1D"]),
             GlobalAveragePooling1D(),
             Flatten(),
             Dense(
@@ -303,13 +299,23 @@ class CNN_LA:
         return self.history.history
 
     def evaluate_model(self, x_test, num_samples=100):
-        # Make predictions
-        preds_mean, preds_scale, preds_map = self.LA.predict(x_test, num_samples=num_samples)
+        aleatoric_variances = []
 
-        # Compute statistics
-        prediction_mean = tf.reduce_mean(preds_mean, axis=1)
-        epistemic_variance = tf.math.reduce_variance(preds_mean, axis=1)
-        aleatoric_variance = tf.reduce_mean(tf.square(preds_scale), axis=1)
+        for _ in range(num_samples):
+            pred_distribution = self.model(x_test)
+            aleatoric_variances.append(pred_distribution.variance().numpy())
+
+        # Make predictions
+        preds_mean, preds_map = self.LA.predict(x_test, num_samples=num_samples)
+        preds_mean = preds_mean.numpy()
+
+        # Epistemic uncertainty
+        prediction_mean = np.mean(preds_mean, axis=1)
+        epistemic_variance = np.var(preds_mean, axis=1)
+
+        # Aleatoric uncertainty (average of the model's predicted variances)
+        aleatoric_variances = np.stack(aleatoric_variances, axis=1)
+        aleatoric_variance = np.squeeze(np.mean(aleatoric_variances, axis=1))
 
         # Total uncertainty (law of total variance)
         total_variance = epistemic_variance + aleatoric_variance

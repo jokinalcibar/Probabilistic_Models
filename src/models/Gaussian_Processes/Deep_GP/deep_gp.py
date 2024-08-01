@@ -14,9 +14,9 @@ import tensorflow_probability as tfp
 from keras.layers import Flatten, GlobalAveragePooling1D, Conv1D, Dense, Layer
 from keras.models import Sequential
 
-import configs.config as cfg
 from src.utils.file_processing import delete_all_files
 
+import configs.config as cfg
 tfb = tfp.bijectors
 tfd = tfp.distributions
 tfpl = tfp.layers

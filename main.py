@@ -29,12 +29,13 @@ from src.evaluation.plots import metrics_image, plot_history, total_uncertainty_
     model_cal_sharp, plot_histories
 # from src.models.Bayesian_Neural_Networks.BNN_MCMC.bcnn_mcmc_v2 import BCNN_MCMC
 from src.models.Bayesian_Neural_Networks.BNN_DE.bcnn_de import CNN_DeepEnsemble
+from src.models.Bayesian_Neural_Networks.BNN_LA.bcnn_la import CNN_LA
 from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_flipout import BCNN_VI_FO
 from src.models.Bayesian_Neural_Networks.BNN_VI.bcnn_reparam import BCNN_VI_LRT
+# from src.models.Bayesian_Neural_Networks.BNN_LA.test import CNN
 from src.models.Gaussian_Processes.Deep_GP.deep_gp import DeepGP
 from src.models.Gaussian_Processes.Standard_GP.gp import GP
-from src.models.Bayesian_Neural_Networks.BNN_LA.bcnn_la import CNN_LA
 from src.utils.file_processing import delete_all_files
 
 
@@ -143,7 +144,7 @@ class Pipeline:
                        "Kernel_size_1D": 3, "Kernel_size_2D": 2, "Kernel_size_3D": 2,
                        "padding": "same", "Initializer": "GlorotUniform",
                        "Dropout_1D": 0.1, "Dropout_2D": 0.1, "Dropout_3D": 0,
-                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 300, "batch_size": 32, "optimizer": "Adam",
+                       "FC_layer1": 16, "FC_layer2": 8, "epochs": 100, "batch_size": 32, "optimizer": "Adam",
                        "activation": "relu", "learning_rate": 0.01, "betas": (0.8, 0.99), "weight_decay": 1e-6,
                        "loss": "gaussian_nll", "mc_inference": 100
                        }
@@ -156,6 +157,7 @@ class Pipeline:
             if self.model_type == "MCD":
                 self.logger.info("Training CNN with Monte Carlo Dropout")
                 self.pred_model = CNN_MCD(X_train=self.X_train, params=self.params)
+                # self.pred_model = CNN(X_train=self.X_train, params=self.params)
 
             elif self.model_type == "VI_LRT":
                 self.logger.info("Training BCNN with Variational Inference --> ReparametrizationTrick")
@@ -310,12 +312,12 @@ class Pipeline:
         mlflow.log_artifact(f"{cfg.model_artifacts_path}")
 
 
-# def parse_arguments():
-#     parser = argparse.ArgumentParser(description='Run the battery degradation prediction pipeline.')
-#     parser.add_argument('--model', type=str, choices=['MCD', 'VI_LRT', 'VI_FO', 'MCMC', 'DE', 'GP', 'DGP', 'LA'],
-#                         required=True, help='Type of model to use')
-#     parser.add_argument('--train', action='store_true', help='Train the model (default is to load pre-trained model)')
-#     return parser.parse_args()
+def parse_arguments():
+    parser = argparse.ArgumentParser(description='Run the battery degradation prediction pipeline.')
+    parser.add_argument('--model', type=str, choices=['MCD', 'VI_LRT', 'VI_FO', 'MCMC', 'DE', 'GP', 'DGP', 'LA'],
+                        required=True, help='Type of model to use')
+    parser.add_argument('--train', action='store_true', help='Train the model (default is to load pre-trained model)')
+    return parser.parse_args()
 
 
 if __name__ == '__main__':
@@ -352,3 +354,5 @@ if __name__ == '__main__':
         pipeline.get_metrics()
         pipeline.mlflow_save_params_metrics()
         pipeline.mlflow_save_artifacts()
+
+

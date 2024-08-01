@@ -8,7 +8,7 @@ remote_server_uri = "./results/mlruns"
 registered_model_name = "Probabilistic_Models"
 
 # Name for the MLflow run, used for logging purposes
-mlflow_run_name = "Test1"
+mlflow_run_name = "LA"
 
 # Path for the dataset used in the project
 dataset_path = "./data/raw/dataset.xlsx"
