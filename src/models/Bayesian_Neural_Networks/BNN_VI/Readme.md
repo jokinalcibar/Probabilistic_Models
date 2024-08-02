@@ -1,76 +1,56 @@
 # Variational Inference in Bayesian Neural Networks
 
-This repository demonstrates the implementation and training of a Bayesian neural network using Keras, based on the approach outlined in "Weight Uncertainty in Neural Networks (Bayes by Backprop)." The examples utilize Keras 2.2.4 and TensorFlow 1.12.0, but for more sophisticated Bayesian methods, TensorFlow Probability is recommended.
 
-## Overview
+Bayesian neural networks differ from traditional neural networks in that their weights are assigned a probability distribution instead of a single value or point estimate. These probability distributions help describe the uncertainty in weights and can be used to estimate uncertainty in predictions. Training a Bayesian neural network via variational inference learns the parameters of these distributions instead of the weights directly.
 
-Bayesian Neural Networks (BNNs) differ from traditional neural networks by treating weights as probability distributions rather than fixed values. This allows the network to express uncertainty in its predictions.
+## Probabilistic Model
 
-### Probabilistic Model
-
-A neural network is treated as a probabilistic model:
-
+A neural network can be viewed as a probabilistic model:
 $$
-p(y | x, w)
+p(y|x,w)
 $$
+For classification, \(y\) represents a set of classes and \(p(y|x,w)\) is a categorical distribution. For regression, \(y\) is a continuous variable and \(p(y|x,w)\) is a Gaussian distribution.
 
-Depending on the task:
-- **Classification**: $y$ is categorical, $p(y | x, w)$ follows a categorical distribution.
-- **Regression**: $y$ is continuous, $p(y | x, w)$ follows a Gaussian distribution.
-
-Given a dataset $D = \{(x^{(i)}, y^{(i)})\}$, the likelihood function is:
-
+Given a training dataset \(D = \{x^{(i)}, y^{(i)}\}\), we construct the likelihood function:
 $$
-p(D | w) = \prod_{i} p(y^{(i)} | x^{(i)}, w)
+p(D|w) = \prod_i p(y^{(i)}|x^{(i)},w)
 $$
+Maximizing this likelihood function provides the Maximum Likelihood Estimate (MLE) of \(w\). The usual optimization objective during training is the negative log likelihood, which for a categorical distribution is the cross-entropy error function, and for a Gaussian distribution, it is proportional to the sum of squares error function. However, MLE can lead to severe overfitting.
 
-Maximizing this likelihood provides the Maximum Likelihood Estimate (MLE) of $w$. Incorporating a prior distribution $p(w)$ modifies this to:
-
+Multiplying the likelihood with a prior distribution \(p(w)\), by Bayes' theorem, gives the posterior distribution:
 $$
-p(w | D) \propto p(D | w) p(w)
+p(w|D) \propto p(D|w) p(w)
 $$
+Maximizing \(p(D|w)p(w)\) provides the Maximum A Posteriori (MAP) estimate of \(w\), which has a regularizing effect and can help prevent overfitting.
 
-### Variational Inference
-
-The posterior $p(w | D)$ is often intractable, requiring approximation through a variational distribution $q(w | \theta)$:
-
+Both MLE and MAP provide point estimates of parameters. A full posterior distribution over parameters allows us to make predictions that take weight uncertainty into account. This is captured by the posterior predictive distribution:
 $$
-\begin{align*}
-\mathcal{F}(D, \theta) = \text{KL}(q(w | \theta) \,||\, p(w)) - \mathbb{E}_{q(w | \theta)}[\log p(D | w)]
-\end{align*}
+p(y|x,D) = \int p(y|x,w)p(w|D)dw
 $$
+where the parameters are marginalized out.
 
-This cost function, the variational free energy, consists of:
-- **Complexity Cost**: KL-divergence between $q(w | \theta)$ and $p(w)$.
-- **Likelihood Cost**: Expected log-likelihood under the variational distribution.
+## Variational Inference
 
-Approximating the cost function:
-
+Analytical solutions for the posterior \(p(w|D)\) in neural networks are often intractable. Therefore, we approximate the true posterior with a variational distribution \(q(w|\theta)\) whose parameters we aim to estimate by minimizing the Kullback-Leibler divergence:
 $$
-\begin{align*}
-\mathcal{F}(D, \theta) \approx \frac{1}{N} \sum_{i=1}^N [\log q(w^{(i)} | \theta) - \log p(w^{(i)}) - \log p(D | w^{(i)})]
-\end{align*}
+F(D,\theta) = KL(q(w|\theta) \| p(w)) - \mathbb{E}_{q(w|\theta)}[\log p(D|w)]
+$$
+This optimization objective, known as the variational free energy, comprises:
+- **Complexity Cost**: KL divergence between the variational distribution \(q(w|\theta)\) and the prior \(p(w)\).
+- **Likelihood Cost**: Expected value of the log likelihood with respect to the variational distribution.
+
+Approximating the cost function can be done by drawing samples:
+$$
+F(D,\theta) \approx \frac{1}{N} \sum_{i=1}^N [\log q(w^{(i)}|\theta) - \log p(w^{(i)}) - \log p(D|w^{(i)})]
 $$
 
 ## Network Training
 
-- **Forward Pass**: Sample from $q(w | \theta)$ and compute the approximate cost.
-- **Backward Pass**: Update parameters $\mu$ and $\sigma$ through backpropagation.
-
-### Re-parameterization Trick
-
-To enable gradient-based optimization:
-
-$$
-t(\mu, \sigma, \epsilon) = \mu + \sigma \odot \epsilon
-$$
-
-where $\epsilon \sim \mathcal{N}(0, I)$.
+A training iteration involves a forward pass and a backward pass. During the forward pass, a sample is drawn from the variational posterior distribution to evaluate the approximate cost function. The first two terms of the cost function are data-independent and can be evaluated layer-wise, while the last term is data-dependent and evaluated at the end of the forward pass. During the backward pass, gradients of \(\mu\) and \(\sigma\) are calculated via backpropagation to update their values using an optimizer.
 
 ## Uncertainty Characterization
 
-- **Epistemic Uncertainty**: Reduces with more data.
-- **Aleatoric Uncertainty**: Inherent data noise, irreducible.
+Uncertainty in predictions arising from the uncertainty in weights is termed epistemic uncertainty, which can be reduced with more data. Aleatoric uncertainty, which arises from inherent noise in the training data, cannot be reduced by more data.
 
 
 ## References
