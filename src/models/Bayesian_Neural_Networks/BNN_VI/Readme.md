@@ -1,4 +1,3 @@
-
 # Variational Inference in Bayesian Neural Networks
 
 Bayesian neural networks differ from plain neural networks in that their weights are assigned a probability distribution instead of a single value or point estimate. These probability distributions describe the uncertainty in weights and can be used to estimate uncertainty in predictions. Training a Bayesian neural network via variational inference learns the parameters of these distributions instead of the weights directly.
@@ -18,24 +17,22 @@ Both MLE and MAP give point estimates of parameters. If we instead had a full po
 Unfortunately, an analytical solution for the posterior $p(w|D)$ in neural networks is untractable. We therefore have to approximate the true posterior with a variational distribution $q(w|\theta)$ of known functional form whose parameters we want to estimate. This can be done by minimizing the Kullback-Leibler divergence between $q(w|\theta)$ and the true posterior $p(w|D)$.
 
 The corresponding optimization objective or cost function is:
-$$
-\begin{align*}
-F(D,\theta) = KL(q(w|\theta) \parallel p(w)) - \mathbb{E}_{q(w|\theta)}[\log p(D|w)]
-\end{align*}
-$$
 
+$$
+F(D,\theta) = KL(q(w|\theta) \parallel p(w)) - \mathbb{E}_{q(w|\theta)}[\log p(D|w)]
+$$
 
 This is known as the *variational free energy*. The first term is the Kullback-Leibler divergence between the variational distribution $q(w|\theta)$ and the prior $p(w)$ and is called the complexity cost. The second term is the expected value of the likelihood w.r.t. the variational distribution and is called the likelihood cost. By re-arranging the KL term, the cost function can also be written as:
+
 $$
 F(D,\theta) = \mathbb{E}_{q(w|\theta)}[\log q(w|\theta) - \log p(w) - \log p(D|w)]
 $$
 
-
 We see that all three terms in the equation are expectations w.r.t. the variational distribution $q(w|\theta)$. The cost function can therefore be approximated by drawing samples $w^{(i)}$ from $q(w|\theta)$.
-$$
-F(D,\theta) \approx \frac{1}{N} \sum_{i=1}^N [\log q(w^{(i)}|\theta) - \log p(w^{(i)}) - \log p(D|w^{(i)})] 
-$$
 
+$$
+F(D,\theta) \approx \frac{1}{N} \sum_{i=1}^N [\log q(w^{(i)}|\theta) - \log p(w^{(i)}) - \log p(D|w^{(i)})]
+$$
 
 In the following example, we'll use a Gaussian distribution for the variational posterior, parameterized by $\theta = (\mu, \sigma)$ where $\mu$ is the mean vector of the distribution and $\sigma$ the standard deviation vector. The elements of $\sigma$ are the elements of a diagonal covariance matrix which means that weights are assumed to be uncorrelated. Instead of parameterizing the neural network with weights $w$ directly we parameterize it with $\mu$ and $\sigma$ and therefore double the number of parameters compared to a plain neural network.
 
