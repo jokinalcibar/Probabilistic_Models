@@ -19,7 +19,9 @@ Unfortunately, an analytical solution for the posterior $p(w|D)$ in neural netwo
 
 The corresponding optimization objective or cost function is:
 $$
- F(D,\theta) = KL(q(w|\theta) \parallel p(w)) - \mathbb{E}_{q(w|\theta)}[\log p(D|w)]
+\begin{align*}
+F(D,\theta) = KL(q(w|\theta) \parallel p(w)) - \mathbb{E}_{q(w|\theta)}[\log p(D|w)]
+\end{align*}
 $$
 
 
