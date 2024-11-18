@@ -44,7 +44,7 @@ class BCNN_MCMC:
             ))
         ])
 
-    def joint_log_prob(self, X_train, Y_train, *model_params):
+    def joint_log_prob(self, X_train, Y_train, get_mean, *model_params):
         # Apply prior distributions to model parameters
         prior = tfd.JointDistributionNamed(dict(
             conv1_weight=tfd.Normal(loc=tf.zeros_like(model_params[0]), scale=tf.ones_like(model_params[0])),
@@ -61,6 +61,8 @@ class BCNN_MCMC:
         # rv_y = tfd.Normal(loc=model(X_train), scale=1.0)  # Assuming fixed scale for simplicity
         rv_y = model(X_train)
 
+        if get_mean:
+            return prior.log_prob(model_params) + tf.reduce_mean(rv_y.log_prob(Y_train))
         return prior.log_prob(model_params) + tf.reduce_sum(rv_y.log_prob(Y_train))
 
     def run_mcmc(self, X_train, Y_train, step_size=0.01, num_leapfrog_steps=10, num_burnin_steps=1000,
@@ -78,7 +80,6 @@ class BCNN_MCMC:
         # print("Type of model_params[0]:", type(model_params[0]))
         # # model_params = [jnp.array(p).flatten() for p in self.model.get_weights()]
         # init_state = model_params
-
 
         # Define the transition kernel
         kernel = tfc.HamiltonianMonteCarlo(
@@ -137,3 +138,17 @@ class BCNN_MCMC:
             'Aleatoric': np.sqrt(aleatoric_variance),
             'Total_Unc': np.sqrt(total_variance)
         }
+
+
+# %%
+params = {"filter_1D": 16, "filter_2D": 8, "filter_3D": 16,
+          "Kernel_size_1D": 3, "Kernel_size_2D": 2, "Kernel_size_3D": 2,
+          "padding": "same", "Initializer": "GlorotUniform",
+          "Dropout_1D": 0.1, "Dropout_2D": 0.1, "Dropout_3D": 0,
+          "FC_layer1": 16, "FC_layer2": 8, "epochs": 100, "batch_size": 32, "optimizer": "Adam",
+          "activation": "relu", "learning_rate": 0.01, "betas": (0.8, 0.99), "weight_decay": 1e-6,
+          "loss": "gaussian_nll", "mc_inference": 100
+          }
+
+train, test = tf.keras.datasets.boston_housing.load_data()
+X_train, y_train, X_test, y_test = [arr.astype("float32") for arr in [*train, *test]]

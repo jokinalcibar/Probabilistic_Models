@@ -27,7 +27,7 @@ from src.data.preprocess import pad_cycle, reshape_data, normalize_data
 from src.evaluation.metrics import get_prob_metrics_cap
 from src.evaluation.plots import metrics_image, plot_history, total_uncertainty_cap, uncertainty_pred_cap, \
     model_cal_sharp, plot_histories
-# from src.models.Bayesian_Neural_Networks.BNN_MCMC.bcnn_mcmc_v2 import BCNN_MCMC
+# from src.models.Bayesian_Neural_Networks.BNN_MCMC.bcnn_mcmc import BCNN_MCMC
 from src.models.Bayesian_Neural_Networks.BNN_DE.bcnn_de import CNN_DeepEnsemble
 from src.models.Bayesian_Neural_Networks.BNN_LA.bcnn_la import CNN_LA
 from src.models.Bayesian_Neural_Networks.BNN_MCD.mc_dropout import CNN_MCD
@@ -157,7 +157,6 @@ class Pipeline:
             if self.model_type == "MCD":
                 self.logger.info("Training CNN with Monte Carlo Dropout")
                 self.pred_model = CNN_MCD(X_train=self.X_train, params=self.params)
-                # self.pred_model = CNN(X_train=self.X_train, params=self.params)
 
             elif self.model_type == "VI_LRT":
                 self.logger.info("Training BCNN with Variational Inference --> ReparametrizationTrick")
@@ -354,5 +353,3 @@ if __name__ == '__main__':
         pipeline.get_metrics()
         pipeline.mlflow_save_params_metrics()
         pipeline.mlflow_save_artifacts()
-
-
